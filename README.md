@@ -1,2 +1,2 @@
-# jouhou-github.io
+# information
 情報
