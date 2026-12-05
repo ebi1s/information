@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>天気・時刻・地震ボード</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--text:#1c2430;--sub:#6b7686;--line:#e2e7ee;--accent:#2563eb;--warn:#dc2626;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#18202b;--text:#e8edf3;--sub:#93a0b2;--line:#273243;--accent:#60a5fa;--warn:#f87171;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.5}
+header{padding:20px 16px 8px;max-width:1000px;margin:0 auto}
+h1{font-size:1.3rem;margin:0}
+main{max-width:1000px;margin:0 auto;padding:8px 16px 40px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.wide{grid-column:1/-1}
+h2{font-size:1rem;margin:0 0 10px;color:var(--sub);font-weight:600}
+.clock{font-size:2.8rem;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.date{color:var(--sub)}
+.world{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:.9rem}
+.world b{display:block;font-variant-numeric:tabular-nums}
+select{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+.now{display:flex;align-items:center;gap:14px;margin:10px 0}
+.now .ico{font-size:3rem}
+.now .t{font-size:2.2rem;font-weight:700}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-size:.82rem}
+.days div{padding:8px 2px;border:1px solid var(--line);border-radius:10px}
+.days .i{font-size:1.4rem}
+.hi{color:var(--warn)}.lo{color:var(--accent)}
+.eq{display:flex;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+.eq:last-child{border:0}
+.eq:hover{background:var(--bg)}
+.mag{min-width:52px;text-align:center;font-weight:700;border-radius:8px;padding:4px 0;color:#fff}
+.eq small{color:var(--sub);display:block}
+.eqlist{max-height:380px;overflow:auto}
+#map{width:100%;height:380px;border:0;border-radius:10px;background:var(--bg)}
+.news a{display:block;padding:10px 4px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
+.news a:last-child{border:0}.news a:hover{background:var(--bg)}
+.news small{color:var(--sub);display:block}
+.err{color:var(--warn);font-size:.9rem}
+footer{text-align:center;color:var(--sub);font-size:.78rem;padding:0 16px 24px}
+</style>
+</head>
+<body>
+<header><h1>🌤 天気・時刻・地震ボード</h1></header>
+<main>
+  <section class="card">
+    <h2>現在時刻(日本時間)</h2>
+    <div class="clock" id="clock">--:--:--</div>
+    <div class="date" id="date"></div>
+    <div class="world" id="world"></div>
+  </section>
+
+  <section class="card">
+    <h2>天気予報 <select id="city"></select></h2>
+    <div id="wx">読み込み中…</div>
+  </section>
+
+  <section class="card wide">
+    <h2>最近の地震(震度3以上・クリックでGoogleマップに表示)</h2>
+    <div style="display:grid;gap:16px;grid-template-columns:1fr 1.2fr" id="eqwrap">
+      <div class="eqlist" id="eqlist">読み込み中…</div>
+      <div><iframe id="map" title="震源地の地図" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe><div id="mapcap" style="color:var(--sub);font-size:.85rem;margin-top:6px"></div></div>
+    </div>
+  </section>
+  <section class="card wide">
+    <h2>ニュース <select id="ntab"></select></h2>
+    <div id="news">読み込み中…</div>
+  </section>
+</main>
+<footer>データ: Google ニュース / BigDataCloud(現在地の地名)(見出しと元記事へのリンクのみ)/ Open-Meteo(天気)/ P2P地震情報(地震)/ Googleマップ。地震情報は参考用です。避難判断は気象庁など公式情報を確認してください。</footer>
+
+<script>
+const CITIES={"福島":[37.76,140.47],"仙台":[38.27,140.87],"東京":[35.68,139.69],"名古屋":[35.18,136.91],"大阪":[34.69,135.50],"福岡":[33.59,130.40],"札幌":[43.06,141.35],"那覇":[26.21,127.68]};
+const WORLD=[["東京","Asia/Tokyo"],["ロンドン","Europe/London"],["ニューヨーク","America/New_York"],["シドニー","Australia/Sydney"]];
+
+/* ---- 時計 ---- */
+const world=document.getElementById("world");
+function tick(){
+  const n=new Date();
+  document.getElementById("clock").textContent=n.toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo",hour12:false});
+  document.getElementById("date").textContent=n.toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"long",day:"numeric",weekday:"long"});
+  world.innerHTML=WORLD.map(([l,z])=>`<div>${l}<b>${n.toLocaleTimeString("ja-JP",{timeZone:z,hour12:false,hour:"2-digit",minute:"2-digit"})}</b></div>`).join("");
+}
+tick();setInterval(tick,1000);
+
+/* ---- 天気 ---- */
+const WC=c=>c===0?["☀️","快晴"]:c<=2?["🌤","晴れ"]:c===3?["☁️","くもり"]:c<=48?["🌫","霧"]:c<=57?["🌦","霧雨"]:c<=67?["🌧","雨"]:c<=77?["🌨","雪"]:c<=82?["🌧","にわか雨"]:c<=86?["🌨","にわか雪"]:["⛈","雷雨"];
+const sel=document.getElementById("city");
+sel.add(new Option("➤ 現在地","__here"));
+sel.add(new Option("東京","東京"));
+Object.keys(CITIES).filter(k=>k!=="東京").forEach(k=>sel.add(new Option(k,k)));
+sel.onchange=loadWx;
+function getHere(){
+  return new Promise((ok,ng)=>{
+    if(!navigator.geolocation)return ng(new Error("unsupported"));
+    navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),ng,{timeout:10000,maximumAge:300000});
+  });
+}
+async function loadWx(){
+  const box=document.getElementById("wx");
+  box.textContent="読み込み中…";
+  let la,lo;
+  if(sel.value==="__here"){
+    try{[la,lo]=await getHere()}
+    catch(e){
+      box.innerHTML='<span class="err">現在地を取得できませんでした。ブラウザの位置情報の許可を確認してください(ファイルを直接開いた場合は許可されないことがあります。その場合は都市を選んでください)。</span>';
+      return;
+    }
+  }else{[la,lo]=CITIES[sel.value]}
+  try{
+    const u=`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7`;
+    const d=await (await fetch(u)).json(),c=d.current,[ic,tx]=WC(c.weather_code);
+    const days=d.daily.time.map((t,i)=>{
+      const dt=new Date(t+"T00:00:00"),[e]=WC(d.daily.weather_code[i]);
+      return `<div>${dt.getMonth()+1}/${dt.getDate()}<br>(${"日月火水木金土"[dt.getDay()]})<div class="i" style="border:0;padding:2px">${e}</div><span class="hi">${Math.round(d.daily.temperature_2m_max[i])}°</span> <span class="lo">${Math.round(d.daily.temperature_2m_min[i])}°</span><br>☔${d.daily.precipitation_probability_max[i]??"-"}%</div>`;
+    }).join("");
+    box.innerHTML=`<div class="now"><span class="ico">${ic}</span><div><div class="t">${Math.round(c.temperature_2m)}°C</div><div>${tx}・湿度${c.relative_humidity_2m}%・風${c.wind_speed_10m}km/h</div></div></div><div class="days">${days}</div>`;
+  }catch(e){box.innerHTML='<span class="err">天気を取得できませんでした。ネット接続を確認してください。</span>'}
+}
+sel.value="__here";
+loadWx().then(()=>{if(document.querySelector("#wx .err")){sel.value="福島";loadWx()}});
+
+/* ---- 地震 ---- */
+function showMap(la,lo,label){
+  document.getElementById("map").src=`https://maps.google.com/maps?q=${la},${lo}&z=7&hl=ja&output=embed`;
+  document.getElementById("mapcap").textContent="震源地: "+label;
+}
+const SHINDO={10:"1",20:"2",30:"3",40:"4",45:"5弱",50:"5強",55:"6弱",60:"6強",70:"7"};
+const color=m=>m>=6?"#dc2626":m>=5?"#ea580c":m>=4?"#d97706":"#2563eb";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function loadEq(){
+  const box=document.getElementById("eqlist");
+  try{
+    const r=await (await fetch("https://api.p2pquake.net/v2/history?codes=551&limit=60")).json();
+    const list=r.filter(e=>e.earthquake&&e.earthquake.hypocenter&&e.earthquake.maxScale>=30).slice(0,20);
+        if(!list.length){box.textContent="該当する地震はありません。";return}
+    box.innerHTML="";
+    list.forEach(e=>{
+      const q=e.earthquake,h=q.hypocenter,mg=h.magnitude>0?h.magnitude.toFixed(1):"不明";
+      const ok=h.latitude>-90&&h.longitude>-180;
+      const row=document.createElement("div");row.className="eq";
+      row.innerHTML=`<div class="mag" style="background:${color(h.magnitude)}">M${mg}</div><div><b>${esc(h.name||"震源調査中")}</b> 最大震度${SHINDO[q.maxScale]||"?"}<small>${esc(q.time.slice(0,16))}・深さ${h.depth>=0?h.depth+"km":"不明"}</small></div>`;
+      if(ok){
+        row.onclick=()=>showMap(h.latitude,h.longitude,`${h.name} M${mg}`);
+        if(!window.mapShown){window.mapShown=true;showMap(h.latitude,h.longitude,`${h.name} M${mg}`)}
+      }
+      box.appendChild(row);
+    });
+  }catch(e){box.innerHTML='<span class="err">地震情報を取得できませんでした。</span>'}
+}
+loadEq();setInterval(loadEq,60000);setInterval(loadWx,600000);
+
+/* ---- ニュース ---- */
+const GN=q=>"https://news.google.com/rss"+(q?"/search?q="+encodeURIComponent(q)+"&":"?")+"hl=ja&gl=JP&ceid=JP:ja";
+const ntab=document.getElementById("ntab");
+ntab.add(new Option("主要ニュース","__top"));
+ntab.add(new Option("➤ 現在地のニュース","__here"));
+ntab.add(new Option("東京のニュース","東京"));
+Object.keys(CITIES).filter(k=>k!=="東京").forEach(k=>ntab.add(new Option(k+"のニュース",k)));
+async function hereName(){
+  const [la,lo]=await getHere();
+  const g=await (await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${la}&longitude=${lo}&localityLanguage=ja`)).json();
+  return g.city||g.locality||g.principalSubdivision;
+}
+async function loadNews(){
+  const box=document.getElementById("news"),k=ntab.value;
+  box.className="";box.textContent="読み込み中…";
+  try{
+    let q="";
+    if(k==="__here"){
+      try{q=await hereName();if(!q)throw 0}
+      catch(e){box.innerHTML='<span class="err">現在地を取得できませんでした。位置情報の許可を確認するか、地域を選んでください。</span>';return}
+    }else if(k!=="__top")q=k;
+    const r=await (await fetch("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(GN(q)))).json();
+    if(r.status!=="ok")throw 0;
+    if(!r.items.length){box.textContent="該当するニュースがありません。";return}
+    box.className="news";
+    box.innerHTML=(k==="__here"?`<small style="color:var(--sub)">検索地域: ${esc(q)}</small>`:"")+r.items.slice(0,12).map(i=>{
+      const m=i.title.match(/^(.*) - ([^-]+)$/),t=m?m[1]:i.title,src=m?m[2]:"";
+      const ok=/^https:\/\//.test(i.link);
+      return `<a ${ok?`href="${esc(i.link)}" target="_blank" rel="noopener noreferrer"`:""}>${esc(t)}<small>${esc(src)}${src?"・":""}${esc((i.pubDate||"").slice(0,16))}</small></a>`;
+    }).join("");
+  }catch(e){box.className="";box.innerHTML='<span class="err">ニュースを取得できませんでした。</span>'}
+}
+document.getElementById("ntab").onchange=loadNews;
+loadNews();setInterval(loadNews,600000);
+</script>
+</body>
+</html>
